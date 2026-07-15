@@ -9,12 +9,14 @@ local logger = require("logger")
 local millennium = require("millennium")
 local json = require("json")
 local http = require("http")
+local steamcharts = require("steamcharts")
 
 local PLAYER_COUNT_URL = "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid="
 local TIMEOUT = 10
-local CACHE_TTL_SECONDS = 55 -- just under the frontend's 60s refresh interval
+local COUNT_CACHE_TTL_SECONDS = 55 -- just under the frontend's 60s refresh interval
+local PEAK_CACHE_TTL_SECONDS = 900 -- 24h peak barely moves minute-to-minute; refresh less often
 
--- app_id -> { count = number, fetched_at = epoch seconds }
+-- app_id -> { count, count_fetched_at, peak, peak_fetched_at }
 local cache = {}
 
 local function fetch_player_count(app_id)
@@ -40,30 +42,42 @@ local function fetch_player_count(app_id)
     return data.response.player_count, nil
 end
 
--- Called by the frontend to get the current player count for an app_id
+-- Called by the frontend to get the current + 24h peak player count for an app_id
 function GetPlayerCount(app_id)
     local success, result = pcall(function()
         local now = os.time()
-        local entry = cache[app_id]
+        local entry = cache[app_id] or {}
 
-        if entry and (now - entry.fetched_at) < CACHE_TTL_SECONDS then
-            return json.encode({ success = true, playerCount = entry.count })
-        end
-
-        local count, err = fetch_player_count(app_id)
-        if not count then
-            logger:info("GetPlayerCount failed for " .. tostring(app_id) .. ": " .. (err or "unknown"))
-
-            -- Serve stale cache on a transient failure rather than nothing
-            if entry then
-                return json.encode({ success = true, playerCount = entry.count })
+        if not entry.count or (now - (entry.count_fetched_at or 0)) >= COUNT_CACHE_TTL_SECONDS then
+            local count, err = fetch_player_count(app_id)
+            if count then
+                entry.count = count
+                entry.count_fetched_at = now
+            elseif entry.count then
+                logger:info("Current player count refresh failed for " .. tostring(app_id) .. ", serving stale: " .. (err or "unknown"))
+            else
+                logger:info("GetPlayerCount failed for " .. tostring(app_id) .. ": " .. (err or "unknown"))
+                return json.encode({ success = false, error = err or "Unknown error" })
             end
-
-            return json.encode({ success = false, error = err or "Unknown error" })
         end
 
-        cache[app_id] = { count = count, fetched_at = now }
-        return json.encode({ success = true, playerCount = count })
+        if not entry.peak or (now - (entry.peak_fetched_at or 0)) >= PEAK_CACHE_TTL_SECONDS then
+            local peak, err = steamcharts.fetch_24h_peak(app_id)
+            if peak then
+                entry.peak = peak
+                entry.peak_fetched_at = now
+            elseif err then
+                logger:info("24h peak fetch failed for " .. tostring(app_id) .. ": " .. err)
+            end
+        end
+
+        cache[app_id] = entry
+
+        return json.encode({
+            success = true,
+            playerCount = entry.count,
+            peak24h = entry.peak,
+        })
     end)
 
     if not success then

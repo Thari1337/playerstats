@@ -12,12 +12,26 @@ const STYLES = `
 }
 
 .playerstats-box {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
   background: rgba(14, 20, 27, 0.85);
   padding: 8px 14px;
   border-radius: 3px;
+}
+
+.playerstats-box ul {
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+}
+
+.playerstats-box li {
+  text-align: center;
+}
+
+.playerstats-box p {
+  margin: 0;
 }
 
 .playerstats-count {
@@ -41,10 +55,23 @@ function renderContent(data?: PlayerCountResult): string {
   if (!data.success || data.playerCount == null) {
     return `<span class="playerstats-label">Player count unavailable</span>`;
   }
-  return `
-    <span class="playerstats-count">${data.playerCount.toLocaleString()}</span>
-    <span class="playerstats-label">playing now</span>
-  `;
+
+  const stats = [
+    { value: data.playerCount, label: 'Playing Now' },
+    { value: data.peak24h, label: '24h Peak' },
+  ].filter((stat): stat is { value: number; label: string } => stat.value != null);
+
+  const items = stats
+    .map(
+      (stat) => `
+    <li>
+      <p class="playerstats-count">${stat.value.toLocaleString()}</p>
+      <p class="playerstats-label">${stat.label}</p>
+    </li>`
+    )
+    .join('');
+
+  return `<ul>${items}</ul>`;
 }
 
 /**

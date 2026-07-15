@@ -4,7 +4,7 @@ A [Millennium](https://steambrew.app/) plugin for Steam that shows the current i
 
 ## What it does
 
-When you open a game's page in your Steam library, a small badge appears in the bottom-left corner of the header showing "N playing now" — pulled live from Valve's public Steam Web API. The count refreshes automatically every 60 seconds while the page stays open.
+When you open a game's page in your Steam library, a small badge appears in the bottom-left corner of the header showing how many people are playing right now, plus the 24-hour peak. The current count refreshes every 60 seconds while the page stays open; the 24h peak refreshes every 15 minutes.
 
 ## Why
 
@@ -13,7 +13,9 @@ Steam doesn't surface live player counts anywhere in the client itself (only on 
 ## How it works
 
 - **Frontend** (TypeScript/React, runs inside Steam's own UI): watches for navigation to a game page via `MainWindowBrowserManager`'s pathname, locates the header/hero image container in the DOM, and injects the badge. A `MutationObserver` re-triggers detection since Steam's library is a single-page app (no real page loads).
-- **Backend** (Lua, Millennium's plugin backend runtime): exposes a `GetPlayerCount(app_id)` RPC that calls Valve's public `ISteamUserStats/GetNumberOfCurrentPlayers` endpoint (no API key required) and caches each result for ~55 seconds to avoid hammering the API.
+- **Backend** (Lua, Millennium's plugin backend runtime): exposes a `GetPlayerCount(app_id)` RPC that:
+  - calls Valve's public `ISteamUserStats/GetNumberOfCurrentPlayers` Web API for the live count (no API key required), cached ~55 seconds
+  - scrapes the "24-hour peak" stat off the game's [SteamCharts](https://steamcharts.com/) page, since Valve's API doesn't expose historical peaks, cached ~15 minutes. Games SteamCharts doesn't track simply omit this stat.
 
 ```
 frontend/
@@ -22,7 +24,8 @@ frontend/
   display.ts    renders/removes the badge and its styles
   types.ts      shared types
 backend/
-  main.lua      GetPlayerCount RPC + in-memory cache
+  main.lua        GetPlayerCount RPC + in-memory cache
+  steamcharts.lua SteamCharts HTML parsing for the 24h peak stat
 plugin.json     Millennium plugin manifest (backendType: lua)
 package.json    build via @steambrew/ttc (millennium-ttc)
 ```
@@ -36,7 +39,8 @@ Deliberately minimal for v1:
 
 ## Known fragility
 
-The header container is located via a hashed CSS class Steam's client currently generates (`.NZMJ6g2iVnFsOOp-lDmIP`) — not a public API. It can break silently on a Steam client update. The same approach is used by other Millennium plugins (e.g. the HLTB plugin this was modeled after), so it's a known, accepted trade-off in this ecosystem rather than something unique to this plugin.
+- The header container is located via a hashed CSS class Steam's client currently generates (`.NZMJ6g2iVnFsOOp-lDmIP`) — not a public API. It can break silently on a Steam client update. The same approach is used by other Millennium plugins (e.g. the HLTB plugin this was modeled after), so it's a known, accepted trade-off in this ecosystem rather than something unique to this plugin.
+- The 24h peak is scraped from SteamCharts' HTML, not a documented API. If they change their markup, `backend/steamcharts.lua`'s pattern match will stop matching and the stat silently disappears (the live count keeps working either way).
 
 ## Requirements
 

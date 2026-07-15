@@ -2,6 +2,7 @@
 export interface PlayerCountResult {
   success: boolean;
   playerCount?: number;
+  peak24h?: number;
   error?: string;
 }
 
