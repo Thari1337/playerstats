@@ -30,16 +30,9 @@ plugin.json     Millennium plugin manifest (backendType: lua)
 package.json    build via @steambrew/ttc (millennium-ttc)
 ```
 
-## Scope / status
-
-Deliberately minimal for v1:
-- Desktop library only (no Big Picture Mode support)
-- No settings page — fixed bottom-left position, not configurable
-- No persistence — cache is in-memory only, cleared on Steam restart
-
 ## Known fragility
 
-- The header container is located via a hashed CSS class Steam's client currently generates (`.NZMJ6g2iVnFsOOp-lDmIP`) — not a public API. It can break silently on a Steam client update. The same approach is used by other Millennium plugins (e.g. the HLTB plugin this was modeled after), so it's a known, accepted trade-off in this ecosystem rather than something unique to this plugin.
+- The header container is located via a hashed CSS class Steam's client currently generates (`.NZMJ6g2iVnFsOOp-lDmIP`) — It can break on a Steam client update. 
 - The 24h peak is scraped from SteamCharts' HTML, not a documented API. If they change their markup, `backend/steamcharts.lua`'s pattern match will stop matching and the stat silently disappears (the live count keeps working either way).
 
 ## Requirements
@@ -56,6 +49,3 @@ npm run build      # outputs .millennium/Dist/index.js
 
 Then enable the plugin in Millennium's plugin settings and restart Steam.
 
-## Reference
-
-Structurally modeled after [jcdoll/hltb-millennium-plugin](https://github.com/jcdoll/hltb-millennium-plugin) (How Long To Beat plugin for Millennium), which provided the Millennium plugin conventions used here (Lua backend, `@steambrew/client` frontend, DOM injection pattern for library game pages).
