@@ -3,6 +3,9 @@ export interface PlayerCountResult {
   success: boolean;
   playerCount?: number;
   peak24h?: number;
+  peakAllTime?: number;
+  // % change of the last 24h average vs the same 24h one week earlier
+  weeklyTrendPct?: number;
   error?: string;
 }
 

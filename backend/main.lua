@@ -14,9 +14,10 @@ local steamcharts = require("steamcharts")
 local PLAYER_COUNT_URL = "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid="
 local TIMEOUT = 10
 local COUNT_CACHE_TTL_SECONDS = 55 -- just under the frontend's 60s refresh interval
-local PEAK_CACHE_TTL_SECONDS = 900 -- 24h peak barely moves minute-to-minute; refresh less often
+local PEAK_CACHE_TTL_SECONDS = 900 -- peaks barely move minute-to-minute; refresh less often
+local TREND_CACHE_TTL_SECONDS = 3600 -- chart data is hourly
 
--- app_id -> { count, count_fetched_at, peak, peak_fetched_at }
+-- app_id -> { count, count_fetched_at, peak, peak_all_time, peak_fetched_at, trend, trend_fetched_at }
 local cache = {}
 
 local function fetch_player_count(app_id)
@@ -42,7 +43,7 @@ local function fetch_player_count(app_id)
     return data.response.player_count, nil
 end
 
--- Called by the frontend to get the current + 24h peak player count for an app_id
+-- Called by the frontend: current count, 24h + all-time peak, and weekly trend for an app_id
 function GetPlayerCount(app_id)
     local success, result = pcall(function()
         local now = os.time()
@@ -62,13 +63,25 @@ function GetPlayerCount(app_id)
         end
 
         if not entry.peak or (now - (entry.peak_fetched_at or 0)) >= PEAK_CACHE_TTL_SECONDS then
-            local peak, err = steamcharts.fetch_24h_peak(app_id)
-            if peak then
-                entry.peak = peak
-                entry.peak_fetched_at = now
+            local stats, err = steamcharts.fetch_page_stats(app_id)
+            if stats then
+                entry.peak = stats.peak24h
+                entry.peak_all_time = stats.peakAllTime
             elseif err then
-                logger:info("24h peak fetch failed for " .. tostring(app_id) .. ": " .. err)
+                logger:info("Peak stats fetch failed for " .. tostring(app_id) .. ": " .. err)
             end
+            -- Stamp even on failure so untracked games aren't re-requested every refresh
+            entry.peak_fetched_at = now
+        end
+
+        if (now - (entry.trend_fetched_at or 0)) >= TREND_CACHE_TTL_SECONDS then
+            local trend, err = steamcharts.fetch_weekly_trend(app_id)
+            if trend then
+                entry.trend = trend
+            elseif err then
+                logger:info("Weekly trend fetch failed for " .. tostring(app_id) .. ": " .. err)
+            end
+            entry.trend_fetched_at = now
         end
 
         cache[app_id] = entry
@@ -77,6 +90,8 @@ function GetPlayerCount(app_id)
             success = true,
             playerCount = entry.count,
             peak24h = entry.peak,
+            peakAllTime = entry.peak_all_time,
+            weeklyTrendPct = entry.trend,
         })
     end)
 

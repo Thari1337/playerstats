@@ -1,6 +1,8 @@
 import { definePlugin, Millennium, callable, IconsModule } from '@steambrew/client';
+import { useState } from 'react';
 import { detectGamePage } from './detector';
 import { createDisplay, getExistingDisplay, removeExistingDisplay, injectStyles, removeStyles } from './display';
+import { getShowAllTimePeak, setShowAllTimePeak } from './settings';
 import type { PlayerCountResult } from './types';
 
 const GetPlayerCount = callable<[{ app_id: number }], string>('GetPlayerCount');
@@ -12,6 +14,7 @@ let currentDoc: Document | null = null;
 let currentAppId: number | null = null;
 let observer: MutationObserver | null = null;
 let refreshTimer: number | null = null;
+let lastResult: PlayerCountResult | null = null;
 
 function stopRefreshTimer(): void {
   if (refreshTimer !== null) {
@@ -26,6 +29,7 @@ async function fetchAndRender(doc: Document, appId: number): Promise<void> {
     if (!resultJson || currentAppId !== appId) return;
 
     const result: PlayerCountResult = JSON.parse(resultJson);
+    lastResult = result;
     const existing = getExistingDisplay(doc);
     if (!existing) return;
 
@@ -53,6 +57,7 @@ function handleGamePage(doc: Document): void {
   if (appId === currentAppId && existing && existing.children.length > 0) return;
 
   currentAppId = appId;
+  lastResult = null;
   stopRefreshTimer();
   removeExistingDisplay(doc);
 
@@ -61,6 +66,62 @@ function handleGamePage(doc: Document): void {
 
   fetchAndRender(doc, appId);
   refreshTimer = window.setInterval(() => fetchAndRender(doc, appId), REFRESH_INTERVAL_MS);
+}
+
+// Re-render the badge from the last result (e.g. after a settings change) without refetching
+function rerenderBadge(): void {
+  if (!currentDoc || !lastResult) return;
+  getExistingDisplay(currentDoc)?.replaceWith(createDisplay(currentDoc, lastResult));
+}
+
+// Self-styled ON/OFF switch: Steam's ToggleField doesn't get its styles inside
+// Millennium's settings page, so both halves render identically there.
+const ACCENT = '#d8b4fe';
+
+function segmentStyle(active: boolean): Record<string, string | number> {
+  return {
+    padding: '6px 16px',
+    border: 'none',
+    cursor: 'pointer',
+    fontSize: '14px',
+    fontWeight: active ? 700 : 400,
+    background: active ? ACCENT : 'transparent',
+    color: active ? '#2a1446' : '#8f98a0',
+    transition: 'background 0.15s, color 0.15s',
+  };
+}
+
+function SettingsPanel() {
+  const [showAllTimePeak, setShowAllTimePeakState] = useState(getShowAllTimePeak());
+
+  const update = (value: boolean) => {
+    if (value === showAllTimePeak) return;
+    setShowAllTimePeak(value);
+    setShowAllTimePeakState(value);
+    rerenderBadge();
+  };
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', padding: '12px 0' }}>
+      <div>
+        <div style={{ fontSize: '16px', color: '#ffffff' }}>Show all-time peak</div>
+        <div style={{ fontSize: '13px', color: '#8f98a0', marginTop: '4px' }}>
+          Adds the game's all-time peak player count (from SteamCharts) to the badge.
+        </div>
+      </div>
+      <div
+        role="radiogroup"
+        style={{ display: 'flex', flexShrink: 0, borderRadius: '6px', overflow: 'hidden', border: `1px solid ${ACCENT}` }}
+      >
+        <button type="button" role="radio" aria-checked={!showAllTimePeak} style={segmentStyle(!showAllTimePeak)} onClick={() => update(false)}>
+          OFF
+        </button>
+        <button type="button" role="radio" aria-checked={showAllTimePeak} style={segmentStyle(showAllTimePeak)} onClick={() => update(true)}>
+          ON
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export default definePlugin(() => {
@@ -90,12 +151,11 @@ export default definePlugin(() => {
     handleGamePage(doc);
   });
 
+  // Millennium only registers the settings panel (and marks the plugin configurable)
+  // when title, icon and content are all present. `title` isn't in the Plugin type yet.
   return {
+    title: <div>Player Stats</div>,
     icon: <IconsModule.Settings />,
-    content: (
-      <div style={{ fontSize: '12px', color: '#8f98a0', padding: '8px 0' }}>
-        Player Stats shows the current in-game player count on library game pages. No configuration needed.
-      </div>
-    ),
-  };
+    content: <SettingsPanel />,
+  } as any;
 });
